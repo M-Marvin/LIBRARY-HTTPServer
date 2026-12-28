@@ -91,6 +91,15 @@ public class WebSocket {
 		}
 		
 	}
+
+	/**
+	 * Constructs a new WebSocket by upgrading the supplied Socket.
+	 * @param socket The underlying socket to use
+	 * @throws IOException If the Streams of the sockets could not be gathered
+	 */
+	public WebSocket(Socket socket) throws IOException {
+		this(socket, false);
+	}
 	
 	/**
 	 * Constructs a new WebSocket by upgrading the supplied Socket.

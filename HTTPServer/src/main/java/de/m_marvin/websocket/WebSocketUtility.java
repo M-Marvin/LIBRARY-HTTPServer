@@ -7,7 +7,7 @@ import java.util.Base64;
 import java.util.Map;
 
 import de.m_marvin.http.HttpCode;
-import de.m_marvin.http.ResponseInfo;
+import de.m_marvin.http.HttpResponseInfo;
 import de.m_marvin.simplelogging.Log;
 
 public class WebSocketUtility {
@@ -18,13 +18,13 @@ public class WebSocketUtility {
 	 * Utility method for testing if an HTTP request can be upgraded to an WebSocket connection.<br>
 	 * Returns the required response info, when the status code equals 101, the connection can be upgraded after the response is processed by the client.
 	 */
-	public static ResponseInfo verifyUpgradeHttpSocket(Map<String, String> httpAttributes, String subProtocolUsed) {
+	public static HttpResponseInfo verifyUpgradeHttpSocket(Map<String, String> httpAttributes, String subProtocolUsed) {
 		
 		String upgrade = httpAttributes.get("Upgrade");
 		String connection = httpAttributes.get("Connection");
 		
 		if (!"websocket".equals(upgrade) || !"Upgrade".equals(connection)) {
-			return new ResponseInfo(HttpCode.UPGRADE_REQUIRED, "WebSocket Required", null);
+			return new HttpResponseInfo(HttpCode.UPGRADE_REQUIRED, "WebSocket Required", null);
 		}
 		
 		String clientKey = httpAttributes.get("Sec-WebSocket-Key");
@@ -32,11 +32,11 @@ public class WebSocketUtility {
 		String protocoll = httpAttributes.get("Sec-WebSocket-Protocol");
 		
 		if (!websockVer.equals("13")) {
-			return new ResponseInfo(HttpCode.BAD_REQUEST, "WebSocket Version", null);
+			return new HttpResponseInfo(HttpCode.BAD_REQUEST, "WebSocket Version", null);
 		}
 		
 		if (subProtocolUsed != null && (protocoll == null || !protocoll.contains(subProtocolUsed))) {
-			return new ResponseInfo(HttpCode.NOT_IMPLEMENTED, "Protocol Not Supported", null);
+			return new HttpResponseInfo(HttpCode.NOT_IMPLEMENTED, "Protocol Not Supported", null);
 		}
 		
 		String serverKey = null;
@@ -44,10 +44,10 @@ public class WebSocketUtility {
 			serverKey = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((clientKey + WS_UUID).getBytes(StandardCharsets.US_ASCII)));
 		} catch (NoSuchAlgorithmException e) {
 			Log.defaultLogger().error("unable to process web socket handshake, missing SHA-1!", e);
-			return new ResponseInfo(HttpCode.INTERNAL_SERVER_ERROR, "Internal Error", null);
+			return new HttpResponseInfo(HttpCode.INTERNAL_SERVER_ERROR, "Internal Error", null);
 		}
 		
-		return new ResponseInfo(HttpCode.SWITCHING_PROTOCOLS, "Switching Protocols", null)
+		return new HttpResponseInfo(HttpCode.SWITCHING_PROTOCOLS, "Switching Protocols", null)
 				.addAdditionalInfo("Upgrade", upgrade)
 				.addAdditionalInfo("Connection", connection)
 				.addAdditionalInfo("Sec-WebSocket-Accept", serverKey)

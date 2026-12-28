@@ -7,21 +7,27 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
-public class ResponseInfo {
+public class HttpResponseInfo {
 	
+	protected String protocolTag = "HTTP/1.1";
 	protected HttpCode responseCode;
 	protected String responseMessage;
 	protected Map<String, String> attributes = new LinkedHashMap<>();
 	protected Optional<InputStream> contentSource;
 	protected CompletableFuture<Socket> keepSocket = null;
-	
-	public ResponseInfo(HttpCode code, String message, InputStream contentSource) {
+
+	public HttpResponseInfo(String protocolTag, HttpCode code, String message, InputStream contentSource) {
+		this(code, message, contentSource);
+		this.protocolTag = protocolTag;
+	}
+
+	public HttpResponseInfo(HttpCode code, String message, InputStream contentSource) {
 		this.responseCode = code;
 		this.responseMessage = message;
 		this.contentSource = Optional.ofNullable(contentSource);
 	}
 
-	public ResponseInfo addAdditionalInfo(String key, Object value) {
+	public HttpResponseInfo addAdditionalInfo(String key, Object value) {
 		this.attributes.put(key, value.toString());
 		return this;
 	}
@@ -29,6 +35,10 @@ public class ResponseInfo {
 	public CompletableFuture<Socket> keepSocket() {
 		this.keepSocket = new CompletableFuture<Socket>();
 		return this.keepSocket;
+	}
+	
+	public String getProtocolTag() {
+		return protocolTag;
 	}
 	
 	public HttpCode getResponseCode() {
