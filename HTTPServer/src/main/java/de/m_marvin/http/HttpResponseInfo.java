@@ -27,6 +27,12 @@ public class HttpResponseInfo {
 		this.contentSource = Optional.ofNullable(contentSource);
 	}
 
+	public HttpResponseInfo defaultAdditionalInfo(String key, Object value) {
+		if (!this.attributes.containsKey(key))
+			this.attributes.put(key, value.toString());
+		return this;
+	}
+	
 	public HttpResponseInfo addAdditionalInfo(String key, Object value) {
 		this.attributes.put(key, value.toString());
 		return this;
@@ -58,7 +64,8 @@ public class HttpResponseInfo {
 	}
 	
 	public boolean freeSocket(Socket socket) {
-		if (this.keepSocket == null) return true;
+		if (this.keepSocket == null)
+			return true;
 		this.keepSocket.complete(socket);
 		return false;
 	}

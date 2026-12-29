@@ -11,15 +11,20 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
-import java.util.regex.Pattern;
 
+import javax.net.ssl.SSLException;
+
+import de.m_marvin.misc.RawByteArrayOutputStream;
 import de.m_marvin.simplelogging.Log;
 
 public class HttpServer {
 	
 	public static final int DEFAULT_TIMEOUT = 10000;
+	public static final int DEFAULT_HEADER_LIMIT = 16384;
 	
 	protected final int receptionTimeout;
+	protected final int httpHeaderLimit;
+	
 	protected final Executor threadpool;
 	protected final ServerSocket serverSocket;
 	protected final Thread handleThread;
@@ -44,6 +49,11 @@ public class HttpServer {
 		this(socket, timeout, threadpool);
 		setRequestHandler(handler);
 	}
+
+	public HttpServer(ServerSocket socket, int timeout, int headerLimit, Executor threadpool, HttpRequestHandler handler) {
+		this(socket, timeout, headerLimit, threadpool);
+		setRequestHandler(handler);
+	}
 	
 	public HttpServer(ServerSocket socket) {
 		this(socket, DEFAULT_TIMEOUT);
@@ -58,15 +68,20 @@ public class HttpServer {
 	}
 	
 	public HttpServer(ServerSocket socket, int timeout, Executor threadpool) {
+		this(socket, timeout, DEFAULT_HEADER_LIMIT, threadpool);
+	}
+
+	public HttpServer(ServerSocket socket, int timeout, int headerLimit, Executor threadpool) {
 		this.serverSocket = socket;
 		this.receptionTimeout = timeout;
+		this.httpHeaderLimit = headerLimit;
 		this.threadpool = threadpool;
 		
 		this.handleThread = new Thread(this::handleRequests, "HTTP Request Handler");
 		this.handleThread.setDaemon(true);
 		this.handleThread.start();
 	}
-	
+
 	public void setRequestHandler(HttpRequestHandler requestHandler) {
 		this.requestHandler = requestHandler;
 	}
@@ -91,17 +106,20 @@ public class HttpServer {
 		}
 	}
 	
-	protected void handleClient(Socket currentSocket) {
+	protected void handleClient(Socket clientSocket) {
 		try {
-			currentSocket.setSoTimeout(this.receptionTimeout);
-			String requestHeader = readPackageHeader(currentSocket);
-			HttpResponseInfo response = handleMessage(requestHeader, currentSocket.getInputStream());
+			clientSocket.setSoTimeout(this.receptionTimeout);
+			String requestHeader = readHttpHeader(clientSocket.getInputStream());
+			HttpResponseInfo response = requestHeader != null ?
+					handleHttpRequest(requestHeader, clientSocket.getInputStream()) :
+					new HttpResponseInfo(HttpCode.PAYLOAD_TOO_LARGE, "Header too Large", null);
 			if (response != null) {
-				String responseHeader = makeMessage(response);
-				writePackageHeader(currentSocket, responseHeader);
+				response.defaultAdditionalInfo("Connection", "close"); // we don't support keep-alive yet
+				String responseHeader = makeHttpHeader(response);
+				writeHttpHeader(clientSocket, responseHeader);
 				if (response.getContentSource().isPresent()) {
 					try {
-						response.getContentSource().get().transferTo(currentSocket.getOutputStream());
+						response.getContentSource().get().transferTo(clientSocket.getOutputStream());
 						response.getContentSource().get().close();
 					} catch (IOException e) {
 						Log.defaultLogger().warnt("HTTPServer", "Unable to transfer all payload bytes!", e);
@@ -111,57 +129,45 @@ public class HttpServer {
 				// Prevent the socket from being closed if the application requests it.
 				// From this point onward, all control over this socket is transfered to the application.
 				// No further attempts to close, send or write to/from this socket will be made by the HTTP server!
-				if ( !response.freeSocket(currentSocket)) currentSocket = null;
+				if (!response.freeSocket(clientSocket)) clientSocket = null;
 			}
 		} catch (SocketTimeoutException e) {
-			try {
-				writePackageHeader(currentSocket, makeMessage(new HttpResponseInfo(HttpCode.BAD_REQUEST, "Reception Timeout", null)));
-			} catch (IOException e1) {
-				Log.defaultLogger().warnt("HTTPServer", "Failed to send timeout response!", e1);
-			}
-		} catch (SocketException e) {
-			Log.defaultLogger().warnt("HTTPServer", "SocketException while handeling ServerSocket!", e);
+			// client issue, not our problem xD
+		} catch (SSLException | SocketException e) {
+			// only log if ssl debug mode enable, otherwise it just clutters the logs
+			if ("ssl".equals(System.getProperty("javax.net.debug")))
+				Log.defaultLogger().warn("Handshake failed on client Socket: %s", clientSocket.getRemoteSocketAddress(), e);
 		} catch (IOException e) {
-			Log.defaultLogger().warnt("HTTPServer", "IOException on socket occured!", e);
+			Log.defaultLogger().warnt("HTTPServer", "IOException on client Socket: %s", clientSocket.getRemoteSocketAddress(), e);
 		} finally {
 			try {
-				if (currentSocket != null) currentSocket.close();
+				if (clientSocket != null)
+					clientSocket.close();
 			} catch (IOException e) {
-				Log.defaultLogger().warnt("HTTPServer", "Could not close ServerSocket!", e);
+				Log.defaultLogger().warnt("HTTPServer", "Could not close client Socket: %s", clientSocket.getRemoteSocketAddress(), e);
 			}
 		}
 	}
 	
-	protected String readPackageHeader(Socket currentSocket) throws IOException {
-		InputStream reader = currentSocket.getInputStream();
-		StringBuilder messageBuilder = new StringBuilder();
-		while (true) {
-			StringBuilder lineBuffer = new StringBuilder();
-			while (true) {
-				char character = (char) reader.read();
-				boolean isLineBreak = Pattern.matches("\\R", "" + character);
-				if (!isLineBreak) {
-					lineBuffer.append(character);
-				} else {
-					reader.read();
-					break;
-				}
-			}
-			String line = lineBuffer.toString();
-			if (!line.isEmpty() && !(line.length() == 1 && line.contains("\\R") && messageBuilder.length() < 10000)) {
-				messageBuilder.append(line).append("\r\n");
-			} else {
-				break;
-			}
-		}
-		return messageBuilder.toString();
+	protected String readHttpHeader(InputStream stream) throws IOException {
+		RawByteArrayOutputStream buffer = new RawByteArrayOutputStream();
+		do {
+			buffer.write(stream.read());
+			if (buffer.size() > this.httpHeaderLimit)
+				return null;
+		} while (buffer.toByteArray().length < 4 || 
+				buffer.getBuffer()[buffer.size() - 4] != '\r' || 
+				buffer.getBuffer()[buffer.size() - 3] != '\n' || 
+				buffer.getBuffer()[buffer.size() - 2] != '\r' || 
+				buffer.getBuffer()[buffer.size() - 1] != '\n');
+		return new String(buffer.toByteArray(), StandardCharsets.ISO_8859_1);
 	}
 	
-	protected void writePackageHeader(Socket currentSocket, String header) throws IOException {
+	protected void writeHttpHeader(Socket currentSocket, String header) throws IOException {
 		currentSocket.getOutputStream().write(header.getBytes(StandardCharsets.UTF_8));
 	}
 	
-	protected HttpResponseInfo handleMessage(String httpMessage, InputStream payloadStream) throws IOException {
+	protected HttpResponseInfo handleHttpRequest(String httpMessage, InputStream payloadStream) throws IOException {
 		
 		String[] messageLines = httpMessage.split("\\R");
 		String[] headerLine = messageLines[0].split(" ");
@@ -209,7 +215,7 @@ public class HttpServer {
 		return 0;
 	}
 	
-	protected String makeMessage(HttpResponseInfo response) {
+	protected String makeHttpHeader(HttpResponseInfo response) {
 		StringBuilder messageBuilder = new StringBuilder();
 		messageBuilder.append(response.getProtocolTag()).append(" ").append(response.getResponseCode().code()).append(" ").append(response.getResponseMessage()).append("\r\n");
 		for (String key : response.getAttributes().keySet()) {

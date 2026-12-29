@@ -1,19 +1,17 @@
 package de.m_marvin.httpserver;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URL;
 import java.security.KeyManagementException;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
-import javax.net.ssl.HttpsURLConnection;
 
 import de.m_marvin.http.HttpCode;
 import de.m_marvin.http.HttpRequestHandler.DefaultHttpRequestHandler;
@@ -30,29 +28,30 @@ public class Test {
 	
 	public static final String HTML_FOLDER = "/web";
 	
+	public static String readCertifactePassword(String certName) {
+		try {
+			File f = new File(System.getenv("CERT_FOLDER"), certName + "/passwd.txt");
+			FileInputStream fin = new FileInputStream(f);
+			String passwd = new String(fin.readAllBytes());
+			fin.close();
+			return passwd;
+		} catch (Exception e) {
+			throw new RuntimeException("unable to read testing certificate password", e);
+		}
+	}
+	
+	public static File getCertificateFile(String certName, String type) {
+		return new File(System.getenv("CERT_FOLDER"), certName + "/" + certName + "-" + type + ".pfx");
+	}
+	
 	public static void main(String[] args) throws URISyntaxException, InterruptedException, NoSuchAlgorithmException, KeyManagementException, UnrecoverableKeyException, KeyStoreException, CertificateException, IOException {
-
-		File runDir = new File(Test.class.getProtectionDomain().getCodeSource().getLocation().toURI()).getParentFile();
 		
-		URL url = URI.create("https://homeassistant.local/api/websocket").toURL();
-		HttpsURLConnection httpConnection = (HttpsURLConnection) url.openConnection();
-		char[] password = "81195HA".toCharArray();
-		
-		httpConnection.setSSLSocketFactory(SocketFactoryUtility.createSecureTLSFactory(new File(runDir, "../run/homeassistant-trust.pfx"), password));
-		httpConnection.setRequestMethod("GET");
-		httpConnection.setRequestProperty("Upgrade", "WebSocket");
-		
-		httpConnection.connect();
-		
-		System.out.println(httpConnection.getResponseCode() + " " + httpConnection.getResponseMessage());
-		
-		System.exit(0);
-		
-		File certificateFile = new File(runDir, "../run/keystore.pfx");
+		File certificateFile = getCertificateFile("localhost", "key");
+		char[] password = readCertifactePassword("localhost").toCharArray();
 		
 		try {
 //			HttpServer server = new HttpServer(SocketFactoryUtility.createStandardServerFactory().createServerSocket(80));
-			HttpServer server = new HttpServer(SocketFactoryUtility.createSecureTLSServerFactory(certificateFile, password).createServerSocket(443));
+			HttpServer server = new HttpServer(SocketFactoryUtility.createSecureTLSServerFactory(certificateFile, password).createServerSocket(443), Executors.newSingleThreadExecutor());
 			
 			Log.setDefaultLogger(new SynchronizedLogger(Log.defaultLogger()));
 			

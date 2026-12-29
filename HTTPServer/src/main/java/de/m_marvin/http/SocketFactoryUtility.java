@@ -38,7 +38,7 @@ public class SocketFactoryUtility {
 	
 	public static SSLServerSocketFactory createSecureTLSServerFactory(KeyManager[] keyManagers, TrustManager[] trustManagers) throws KeyManagementException, NoSuchAlgorithmException {
 		SSLContext sslContext = SSLContext.getInstance("TLS");
-		sslContext.init(keyManagers, null, null);
+		sslContext.init(keyManagers, trustManagers, null);
 		return sslContext.getServerSocketFactory();
 	}
 
@@ -48,7 +48,7 @@ public class SocketFactoryUtility {
 	
 	public static SSLSocketFactory createSecureTLSFactory(KeyManager[] keyManagers, TrustManager[] trustManagers) throws NoSuchAlgorithmException, KeyManagementException {
 		SSLContext sslContext = SSLContext.getInstance("TLS");
-		sslContext.init(null, trustManagers, null);
+		sslContext.init(keyManagers, trustManagers, null);
 		return sslContext.getSocketFactory();
 	}
 
@@ -87,13 +87,13 @@ public class SocketFactoryUtility {
 	}
 	
 	public static SSLServerSocketFactory createSecureTLSServerFactory(File keystoreFile, char[] password) throws KeyManagementException, UnrecoverableKeyException, NoSuchAlgorithmException, KeyStoreException, CertificateException, IOException {
-		KeyStore keystore = KeyStore.getInstance(keystoreFile, password);
-		return createSecureTLSServerFactory(keystore, keystore, password);
+		KeyStore combinedStore = KeyStore.getInstance(keystoreFile, password);
+		return createSecureTLSServerFactory(combinedStore, combinedStore, password);
 	}
 	
 	public static SSLSocketFactory createSecureTLSFactory(File truststoreFile, char[] password) throws KeyStoreException, NoSuchAlgorithmException, CertificateException, IOException, KeyManagementException, UnrecoverableKeyException {
-		KeyStore truststore = KeyStore.getInstance(truststoreFile, password);
-		return createSecureTLSFactory(truststore, truststore, password);
+		KeyStore combinedStore = KeyStore.getInstance(truststoreFile, password);
+		return createSecureTLSFactory(combinedStore, combinedStore, password);
 	}
 	
 }
